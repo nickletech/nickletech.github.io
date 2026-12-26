@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u9bjlafbxPVi1lTJKICvZCdaQ3BnCNidJgd9asjqi4g='; style-src 'sha256-ALRBRqKXVHl3BqMaWcdGlwsWfnYLSvTWQZFRRlSIvQ0='; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"><title>NickletechPW: secure setup</title><style>*{box-sizing:border-box}body{margin:auto;max-width:600px;padding:24px;background:#f5f7fa;color:#162134;font:16px system-ui,sans-serif}section{background:white;padding:22px;border-radius:16px}label{display:block;font-weight:600;margin-top:18px}input,select,textarea,button{width:100%;padding:12px;margin-top:8px;font:inherit;border-radius:8px;border:1px solid #c4cdd9}button{background:#2157a9;color:#fff;font-weight:600;border:0}textarea{font:12px monospace;min-height:100px}p{line-height:1.5}small{color:#526173}</style></head><body><section><h1>NickletechPW secure setup</h1><p>Encrypt a Tesla application credential in this browser. The page makes no network requests, does not save your input, and never posts it to GitHub.</p><small>Recipient key: 624becd536aca2ec</small><label for="mode">What are you transferring?</label><select id="mode"><option value="secret">Tesla client secret</option><option value="callback">Tesla localhost callback address</option></select><label for="value">Private value</label><input type="password" id="value" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button id="seal" type="button">Encrypt locally</button><p id="status" role="status" aria-live="polite"></p><label for="output">Encrypted package (safe to copy)</label><textarea id="output" readonly></textarea><button id="copy" type="button">Copy encrypted package</button><p><small>Only share the encrypted package with your private Dot chat. Do not paste the original secret into chat, the GitHub editor, or any other site.</small></p></section><script>'use strict';
+const byId = id => document.getElementById(id);
+const as64 = arr => btoa(String.fromCharCode(...new Uint8Array(arr)));
+const from64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const publicKey = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1cBaUXg2F4XPZpJU/paxT0yRMG34b4TUlppud6CuzTZic9EZ2CRJUlRe1imFaWPFl0q6IqFmDDqMJQEkzIXoX+gzz5fNaM5HTpjg+KNpusOE7npNpd9RG7xAUHEpymylbBo6cwMUjQHxC5l625HZSaqhrKNCJMdpvSfTipgp+giKE6V+HldypbqzFV5xtsx2IQU1kqOcZpuKA2FMG5DLUWi4PIeMxTL4akrWOpVpCAomulKUfSWlMEKfhPtebIBK6EUYbXHUwQtXKQ9bmCXuCH3s6fFUqm2JiQqi0UVVHETPZLxQCem3rNsLzN+PV+7SKdVHbu4WKV6aTP8dCdDiJdWZDtEnIb138IP4HJC4yBBUlrwtIwYWL3wWAZ/+8gk0TnLISDCptzbl6mygFaHzhOn06di9koyUgpvL54a4KNLhg12xb0EXyf0v4MfHYd0DrhFHNhRbRZQlBdzmrIKGAm3G6dz6FJn3nK/ETpjNGzZilMrDPJaPQqneYEtaK1+tAgMBAAE=';
+const keyId = '624becd536aca2ec';
+async function seal() {
+  const mode = byId('mode').value, input = byId('value').value.trim();
+  const status = byId('status'); byId('output').value = '';
+  if (!input || input.length>4096) {status.textContent='Enter a valid value first.'; return;}
+  if (mode==='callback') {
+    try {
+      const parsed=new URL(input);
+      if (parsed.origin!=='http://localhost:8765' || parsed.pathname!=='/oauth/callback' || !parsed.searchParams.get('code') || !parsed.searchParams.get('state')) throw Error('invalid');
+    } catch (_) {status.textContent='Paste the full localhost callback address, including its query parameters.'; return;}
+  }
+  try {
+    const recipient = await crypto.subtle.importKey('spki',from64(publicKey),{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
+    const aes=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const wrapped=await crypto.subtle.encrypt({name:'RSA-OAEP'},recipient,await crypto.subtle.exportKey('raw',aes));
+    const payload=new TextEncoder().encode(JSON.stringify({mode,value:input}));
+    const crypt=await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,payload);
+    const packet=JSON.stringify({v:1,kid:keyId,key:as64(wrapped),iv:as64(iv),data:as64(crypt)});
+    byId('output').value='NICKLETECH-SEALED:'+as64(new TextEncoder().encode(packet));
+    byId('value').value='';
+    status.textContent='Encrypted. Copy only the sealed package below into your private Dot chat.';
+  } catch (_) {status.textContent='Encryption failed. Nothing has been sent.';}
+}
+byId('seal').addEventListener('click',seal);
+byId('copy').addEventListener('click',async()=>{
+  try {await navigator.clipboard.writeText(byId('output').value);byId('status').textContent='Encrypted package copied. Paste into your private Dot chat.';}
+  catch (_) {byId('output').select();byId('status').textContent='Select and copy the encrypted package manually.';}
+});
+byId('mode').addEventListener('change',()=>{byId('value').value='';byId('output').value='';byId('status').textContent='';});
+</script></body></html>
